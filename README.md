@@ -49,3 +49,7 @@ claude plugin test .
 ```
 
 `hooks/register.tsx` holds the hooks and the fit to the pane, `hooks/scene.ts` draws what shows data, `hooks/decor.ts` the set dressing, and `hooks/pixels.ts` the drawing kit and room layouts.
+
+## License
+
+MIT. See `LICENSE`.
