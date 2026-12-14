@@ -1,8 +1,10 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { Register, EngineInterface } from 'claude-code'
 
-import type { Chef, Cook } from '../types'
+import type { Chef, Cook, Link, SharedView } from '../types'
 import { modelName, patchCook, REPORT_STATUS, toolLabel, withCook } from './team'
+import { combine, cookLabel, isFilter } from './shared'
+import { anonymousRoom, exchange, leave } from './sync'
 import { drawKitchen } from './view'
 import { atTheStoves, atTheTables, summary } from './scene'
 
@@ -19,18 +21,73 @@ const CELL_PX = { width: 8.94, height: 20 }
 const cooksAtom = atom({ plugin: 'agent-kitchen', key: 'cooks' } as const, [], { shape: 'cooks-1' })
 const chefAtom = atom({ plugin: 'agent-kitchen', key: 'chef' } as const, { tool: '', isBusy: false }, { shape: 'chef-1' })
 
+const POLL_MS = 1500
+const RETRY_MS = 5000
+const disconnected = (): Link => ({ room: '', filter: 'all', remote: null })
+const linkAtom = atom({ plugin: 'agent-kitchen', key: 'link' } as const, disconnected(), { shape: 'link-1' })
+
+async function localView($: EngineInterface): Promise<SharedView> {
+  return { cooks: await read($, cooksAtom), chef: await read($, chefAtom) }
+}
+
+async function disconnect($: EngineInterface) {
+  const { room } = await read($, linkAtom)
+  if (!room) return
+  await update($, linkAtom, disconnected)
+  await leave($, room)
+}
+
+// Each command gets a new generation. A slow response from a previous
+// connection cannot repopulate the pane or start another polling chain.
+async function poll($: EngineInterface, room: string): Promise<boolean> {
+  const active = await read($, linkAtom)
+  if (active.room !== room) return false
+  const local = await localView($)
+  const remote = await exchange($, room, active.filter, local).catch(() => undefined)
+  const current = await update($, linkAtom, link =>
+    link.room === room ? { ...link, remote: remote ?? null } : link)
+  if (current.room !== room) {
+    await leave($, room)
+    return false
+  }
+  $.clock.after(remote ? POLL_MS : RETRY_MS, () => { void poll($, room).catch(() => undefined) })
+  return !!remote
+}
+
+function visible(local: SharedView, link: Link): SharedView {
+  if (!link.remote) return local
+  if (link.filter !== 'all' && link.filter !== 'claude') return link.remote
+  const cooks = local.cooks.map(cook => ({ ...cook, platform: 'claude' as const }))
+  return combine([{ chef: local.chef, cooks }, link.remote])
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'kitchen', description: 'Show the subagents of this session as a kitchen' })
+    await $.command.register({ name: 'kitchen', description: 'Agent kitchen · all, claude, codex, cursor or local', argumentHint: '[all|claude|codex|cursor|local]' })
     void $.ui.open({ id: PANE, title: TITLE })
 
     return next(e)
   })
 
-  on('command.run', { command: 'kitchen' }, async $ => {
+  on('command.run', { command: 'kitchen' }, async ($, e) => {
+    const mode = e.args.trim().toLowerCase()
     await $.ui.open({ id: PANE, title: TITLE })
+    if (!mode) return { text: 'Kitchen pane opened.' }
+    if (mode === 'local') {
+      await disconnect($)
+      return { text: 'Only this Claude session is visible. Sync is off.' }
+    }
+    if (!isFilter(mode)) return { text: 'Use /kitchen all, claude, codex, cursor or local.' }
+    await disconnect($)
+    const room = anonymousRoom()
+    await update($, linkAtom, () => ({ room, filter: mode, remote: null }))
+    const connected = await poll($, room)
+    return { text: connected ? 'Kitchen synced · ' + mode : 'Local view · start Agent Kitchen on this computer. Retrying.' }
+  })
 
-    return { text: 'Kitchen pane opened.' }
+  on('session.end', async ($, e, next) => {
+    await disconnect($)
+    return next(e)
   })
 
   // A new subagent takes a stove.
@@ -103,11 +160,12 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const cooks = await read($, cooksAtom)
-    const chef = await read($, chefAtom)
+    const link = await read($, linkAtom)
+    const { cooks, chef } = visible(await localView($), link)
+    const mode = link.room ? (link.remote ? 'Kitchen · ' + link.filter : 'Kitchen · offline') : ''
     const now = await $.clock.now()
     const counts = summary(cooks)
-    const headline = `Head chef (main session): ${chef.tool ? `on ${chef.tool}` : chef.isBusy ? 'thinking' : 'waiting'}. ${counts.cooking} cooking, ${counts.served} served, ${counts.failed} sent back.`
+    const headline = `${mode ? mode + ' · ' : ''}Head chef (main session): ${chef.tool ? `on ${chef.tool}` : chef.isBusy ? 'thinking' : 'waiting'}. ${counts.cooking} cooking, ${counts.served} served, ${counts.failed} sent back.`
 
     if (e.surface === 'terminal') {
       const { Box, Text } = $.ui.resolve(e)
@@ -117,12 +175,12 @@ export const register: Register = on => {
           <Text>{headline}</Text>
           {atTheStoves(cooks).map(cook => (
             <Text>
-              cooking {cook.name} ({cook.type}, {cook.model}) {cook.tool}
+              cooking {cookLabel(cook)} ({cook.type}, {cook.model}) {cook.tool}
             </Text>
           ))}
           {atTheTables(cooks).map(cook => (
             <Text dimColor>
-              {cook.status} {cook.name} ({cook.type}, {cook.model})
+              {cook.status} {cookLabel(cook)} ({cook.type}, {cook.model})
             </Text>
           ))}
         </Box>
@@ -132,7 +190,7 @@ export const register: Register = on => {
     const { Box, Svg } = $.ui.resolve(e)
     const columns = e.props.bodyColumns
     const rows = e.props.scroll.bodyRows
-    const { picture, size } = drawKitchen(now, chef, cooks, columns * CELL_PX.width, rows * CELL_PX.height)
+    const { picture, size } = drawKitchen(now, chef, cooks, columns * CELL_PX.width, rows * CELL_PX.height, mode.toUpperCase() || undefined)
 
     return (
       <Box flexDirection="column">

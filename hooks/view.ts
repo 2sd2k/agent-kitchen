@@ -38,11 +38,11 @@ const fitTo = (width: number, height: number): Fit => {
   return { room, short, paneWidth, height: drawnHeight(room, paneWidth) }
 }
 
-export const drawKitchen = (now: number, chef: Chef, cooks: readonly Cook[], width: number, height: number) => {
+export const drawKitchen = (now: number, chef: Chef, cooks: readonly Cook[], width: number, height: number, title?: string) => {
   const fit = fitTo(width, height)
-  const whole = kitchenSvg(now, chef, cooks, fit.room)
+  const whole = kitchenSvg(now, chef, cooks, fit.room, title)
   const isOver = whole.length > PICTURE_BUDGET
-  const picture = isOver ? kitchenSvg(now, chef, cooks, fit.short) : whole
+  const picture = isOver ? kitchenSvg(now, chef, cooks, fit.short, title) : whole
   const renderedHeight = isOver && fit.width === undefined ? drawnHeight(fit.short, fit.paneWidth) : fit.height
   return { picture, size: fit.width === undefined ? { height: renderedHeight } : { height: renderedHeight, width: fit.width } }
 }

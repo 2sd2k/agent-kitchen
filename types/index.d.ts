@@ -1,6 +1,12 @@
 export type CookStatus = 'cooking' | 'served' | 'burnt' | 'stopped'
 
+export type Platform = 'claude' | 'codex' | 'cursor'
+export type Filter = Platform | 'all'
+export type SharedView = { chef: Chef; cooks: Cook[] }
+export type Link = { room: string; filter: Filter; remote: SharedView | null }
+
 export type Cook = {
+  platform?: Platform
   id: string
   /** The Agent call's short description of the task. */
   name: string
@@ -25,6 +31,6 @@ export type Chef = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'agent-kitchen': { cooks: Shaped<Cook[]>; chef: Shaped<Chef> }
+    'agent-kitchen': { cooks: Shaped<Cook[]>; chef: Shaped<Chef>; link: Shaped<Link> }
   }
 }

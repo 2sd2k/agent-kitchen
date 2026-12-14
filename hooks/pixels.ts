@@ -1,3 +1,6 @@
+import type { Cook } from '../types'
+import { PLATFORM_COLOR } from './shared'
+
 // The drawing kit: sizes, palette, and the small SVG pieces every part of the
 // restaurant is built from. Every motion is a SMIL animation whose `begin` is
 // set back by the current time (`at`), so a redraw continues each loop where
@@ -48,7 +51,8 @@ const MODEL_INK: Record<string, string> = { haiku: '#3fd0c0', sonnet: '#ff9f43',
 export type Look = { hair: string; skin: string; shirt: string; pants: string; hat?: 'toque' | 'cap'; isBack?: boolean }
 export type Motion = 'walk' | 'work' | 'still'
 
-export const modelInk = (model: string): string => MODEL_INK[model] ?? '#8fb4ff'
+export const cookInk = (cook: Cook): string =>
+  cook.platform ? PLATFORM_COLOR[cook.platform] : MODEL_INK[cook.model] ?? '#8fb4ff'
 
 export const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i)
 

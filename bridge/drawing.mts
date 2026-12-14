@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module'
 // drawing modules while loading the shared renderer under native Node.
 async function loadDrawing() {
   const folder = new URL('../hooks/', import.meta.url).href
-  const modules = new Set(['./pixels', './scene', './decor'])
+  const modules = new Set(['./pixels', './scene', './decor', './shared'])
   const loader = registerHooks({
     resolve(specifier, context, next) {
       const local = context.parentURL?.startsWith(folder) && modules.has(specifier)

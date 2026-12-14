@@ -4,9 +4,10 @@
 // This file draws what shows data; decor.ts draws the rest.
 
 import type { Chef, Cook } from '../types'
+import { cookLabel } from './shared'
 import { backdrop, foreground } from './decor'
 import {
-  ago, at, bob, box, clip, DARK, DIM, diner, FOOD, H_MIN, HAIR, HOT, HUD, INK, label, modelInk, of, OK, BAD, pick, roomFor, SKIN,
+  ago, at, bob, box, clip, DARK, DIM, diner, FOOD, H_MIN, HAIR, HOT, HUD, INK, label, cookInk, of, OK, BAD, pick, roomFor, SKIN,
   slide, sprite, steam, STEEL, step, STOVE, TABLE, WIDE, WOOD,
 } from './pixels'
 import type { Look, Room } from './pixels'
@@ -16,14 +17,14 @@ const HUD_SHORT_BELOW = 600 // a room narrower than this gets the short chef lin
 const CHATTER = ['Yum!', 'So good', 'Thanks chef', '5 stars', 'Mmm', 'More pls']
 const STATUS_INK: Record<Cook['status'], string> = { cooking: HOT, served: OK, burnt: BAD, stopped: DIM }
 
-const hud = (room: Room, chef: Chef, counts: { cooking: number; served: number; failed: number }, hidden: number): string => {
+const hud = (room: Room, chef: Chef, counts: { cooking: number; served: number; failed: number }, hidden: number, title: string): string => {
   const w = room.w
   const doing = chef.tool ? `on ${clip(chef.tool, 24)}` : chef.isBusy ? 'thinking' : 'waiting for an order'
   const who = w < HUD_SHORT_BELOW ? 'CHEF' : 'HEAD CHEF (main session)'
   const failed = counts.failed > 0 ? ` · ${counts.failed} sent back` : ''
   const back = hidden > 0 ? ` (${hidden} in the back)` : ''
   return `${box(0, 0, w, HUD, '#3a2a3f')}${box(0, HUD - 4, w, 4, DARK)}
-${label(12, 19, 'KITCHEN', 12, HOT, 700, 'start')}${label(12, 34, `${counts.cooking} cooking${back}`, 10, INK, 400, 'start')}
+${label(12, 19, title, 12, HOT, 700, 'start')}${label(12, 34, `${counts.cooking} cooking${back}`, 10, INK, 400, 'start')}
 ${label(w - 12, 19, `${who}: ${doing}`, 12, INK, 700, 'end')}${label(w - 12, 34, `${counts.served} served${failed}`, 10, OK, 400, 'end')}`
 }
 
@@ -39,13 +40,13 @@ const stove = (now: number, room: Room, cook: Cook | undefined, index: number): 
     const pilot = box(x + 39, y + 14, 3, 3, '#6fa8ff', step('opacity', 1, 0.3, 1.2, at(now, 1.2, index * 0.2)))
     return `${unit}${pilot}${label(x + 54, y + 56, 'free stove', 8, '#8a7f6a')}`
   }
-  const shirt = modelInk(cook.model)
+  const shirt = cookInk(cook)
   const fire = box(x + 28, y + 20, 22, 4, '#ff7b2e', step('height', 4, 7, 0.24, at(now, 0.24, index * 0.05)))
   const pot = `${fire}${box(x + 30, y + 6, 20, 14, '#eef0f6')}${box(x + 30, y + 6, 20, 3, '#c9cede')}${box(x + 38, y + 3, 4, 3, '#8d93a8')}${steam(now, x + 38, y - 2)}`
   const pan = `${box(x + 63, y + 9, 16, 12, '#3b4262', '', ' rx="6"')}${box(x + 68, y + 12, 2, 2, HOT, step('opacity', 1, 0, 0.3, at(now, 0.3, index * 0.1)))}${box(x + 73, y + 15, 2, 2, '#ffffff', step('opacity', 0, 1, 0.3, at(now, 0.3, index * 0.1)))}`
   const look: Look = { hair: of(HAIR, pick(cook.id, 1)), skin: of(SKIN, pick(cook.id, 2)), shirt, pants: '#3b4262', hat: 'cap', isBack: true }
   const second = `${cook.tool ? clip(cook.tool, 12) : 'starting'} · ${ago(now - cook.startedAt)}`
-  return `${unit}${pot}${pan}<g>${bob(now, 0.6, index * 0.13)}${sprite(now, x + 36, y + 32, look, 'work', index)}</g>${plate(x + 2, y + 88, 104, [clip(cook.name, 19), second], shirt)}`
+  return `${unit}${pot}${pan}<g>${bob(now, 0.6, index * 0.13)}${sprite(now, x + 36, y + 32, look, 'work', index)}</g>${plate(x + 2, y + 88, 104, [clip(cookLabel(cook), 19), second], shirt)}`
 }
 
 const dish = (now: number, x: number, y: number, cook: Cook): string => {
@@ -74,7 +75,7 @@ const table = (now: number, room: Room, cook: Cook | undefined, index: number): 
   const word = isServed ? 'served' : cook.status === 'burnt' ? 'burnt' : 'stopped'
   const sides = isServed ? diner(now, x - 12, y + 16, seed) + diner(now, x + TABLE.w - 12, y + 16, seed + 1) : ''
   const drinks = isServed ? `${box(x + 22, y + 20, 6, 8, '#8fd3ff')}${box(x + 76, y + 46, 6, 8, '#f0a83a')}` : ''
-  return `${chairs}${behind}${cloth}${dish(now, x + 40, y + 28, cook)}${drinks}${sides}${plate(x, y + 72, TABLE.w, [clip(cook.name, 19), `${word} · took ${took}`], STATUS_INK[cook.status])}`
+  return `${chairs}${behind}${cloth}${dish(now, x + 40, y + 28, cook)}${drinks}${sides}${plate(x, y + 72, TABLE.w, [clip(cookLabel(cook), 19), `${word} · took ${took}`], STATUS_INK[cook.status])}`
 }
 
 /** A speech bubble that pops over a served table every few seconds. */
@@ -130,7 +131,7 @@ export const seatsIn = (room: Room): { stoves: number; tables: number } => ({
  * The picture of a room. It keeps no proportions of its own: it fills the box
  * it is drawn in.
  */
-export const kitchenSvg = (now: number, chef: Chef, cooks: readonly Cook[], room: Room = roomFor(WIDE, H_MIN)): string => {
+export const kitchenSvg = (now: number, chef: Chef, cooks: readonly Cook[], room: Room = roomFor(WIDE, H_MIN), title = 'KITCHEN'): string => {
   const seats = seatsIn(room)
   const cooking = atTheStoves(cooks, seats.stoves)
   const done = atTheTables(cooks, seats.tables)
@@ -139,5 +140,5 @@ export const kitchenSvg = (now: number, chef: Chef, cooks: readonly Cook[], room
   const tables = Array.from({ length: seats.tables }, (_, i) => table(now, room, done[i], i))
   const bubbles = Array.from({ length: seats.tables }, (_, i) => chatter(now, room, done[i], i))
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${room.w} ${room.h}" width="${MARKUP_WIDTH}" height="${Math.round((MARKUP_WIDTH * room.h) / room.w)}" preserveAspectRatio="none" shape-rendering="crispEdges">
-${backdrop(now, room, cooking, counts.served, counts.failed)}${stoves.join('')}${tables.join('')}${foreground(now, room)}${headChef(now, room, chef)}${bubbles.join('')}${hud(room, chef, counts, counts.cooking - cooking.length)}</svg>`
+${backdrop(now, room, cooking, counts.served, counts.failed)}${stoves.join('')}${tables.join('')}${foreground(now, room)}${headChef(now, room, chef)}${bubbles.join('')}${hud(room, chef, counts, counts.cooking - cooking.length, title)}</svg>`
 }

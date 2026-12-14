@@ -10,7 +10,7 @@ import { createRooms } from './rooms.mts'
 import { kitchen } from './server.mts'
 import { ADDRESS } from './address.mts'
 import { drawKitchen } from './drawing.mts'
-import { NARROW, MIDDLE, WIDE, widthOf } from '../hooks/pixels.ts'
+const { NARROW, MIDDLE, WIDE, widthOf } = await import('../hooks/pixels.ts')
 import type { Cook } from '../types/index.d.ts'
 
 const start = { session_id: 'sessionA', hook_event_name: 'SubagentStart', agent_id: 'a', agent_type: 'reviewer' }
@@ -119,4 +119,69 @@ test('init refuses to replace existing hook configuration', async t => {
     await assert.rejects(initialize(host, '/other.mts', dir), { code: 'EEXIST' })
     assert.equal(await readFile(path, 'utf8'), before)
   }
+})
+
+const claudeShift = {
+  room: 'claude-' + 'a'.repeat(24), filter: 'all',
+  chef: { isBusy: true, tool: 'Read' },
+  cooks: [{
+    platform: 'claude', id: 'a-1', type: 'artist', name: 'artist', model: 'sonnet', status: 'cooking',
+    startedAt: at, endedAt: 0, tool: 'Write',
+  }],
+}
+
+test('three hosts share one kitchen without duplicates or echo', () => {
+  const rooms = createRooms()
+  rooms.accept(ticket('codex', start)!, at)
+  rooms.accept(ticket('cursor', worker)!, at)
+  rooms.sync(claudeShift, at)
+  const peerView = rooms.sync(claudeShift, at + 100)
+  assert.deepEqual(peerView?.cooks.map(c => c.platform).sort(), ['codex', 'cursor'])
+  const all = rooms.snapshot('all', at + 200)
+  assert.equal(all.cooks.length, 3)
+  assert.equal(new Set(all.cooks.map(c => c.id)).size, 3)
+  for (const host of ['claude', 'codex', 'cursor']) {
+    assert.deepEqual(rooms.snapshot(host, at + 200).cooks.map(c => c.platform), [host])
+  }
+  const filtered = rooms.sync({ ...claudeShift, filter: 'codex' }, at + 201)
+  assert.deepEqual(filtered?.cooks.map(c => c.platform), ['codex'])
+  rooms.sync({ room: claudeShift.room, leave: true }, at + 300)
+  assert.equal(rooms.snapshot('all', at + 300).cooks.length, 2)
+})
+
+test('disconnected Claude rooms expire, and invalid snapshots are refused', () => {
+  const rooms = createRooms()
+  assert.equal(rooms.sync({ ...claudeShift, room: 'codex-' + 'a'.repeat(24) }, at), undefined)
+  assert.equal(rooms.sync({ ...claudeShift, cooks: [null] }, at), undefined)
+  rooms.sync(claudeShift, at)
+  assert.equal(rooms.snapshot('all', at + 25000).keys.length, 0)
+})
+
+test('shared endpoint supports host filters, labels, shirt colors and pinned sessions', async t => {
+  const server = kitchen().listen(0, ADDRESS)
+  t.after(() => { server.close() })
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const url = 'http://' + ADDRESS + ':' + address.port
+  const post = (path: string, data: unknown) => fetch(url + path, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-agent-kitchen': '1' },
+    body: JSON.stringify(data),
+  })
+  const codex = ticket('codex', start)!
+  await post('/event', codex)
+  await post('/event', ticket('cursor', worker))
+  const peers = await (await post('/sync', claudeShift)).json()
+  assert.equal(peers.cooks.length, 2)
+  const page = await (await fetch(url)).text()
+  assert.match(page, /All agents/)
+  const view = await (await fetch(url + '/view?w=800&h=1000')).json()
+  assert.match(view.summary, /3 cooking/)
+  for (const label of ['Claude', 'Codex', 'Cursor', '#ffa35b', '#59e8a0', '#76bcff']) {
+    assert.ok(view.picture.includes(label), label)
+  }
+  const single = await (await fetch(url + '/view?room=' + codex.room)).json()
+  assert.match(single.summary, /1 cooking/)
+  assert.doesNotMatch(single.picture, /Cursor|Claude/)
+  assert.equal((await post('/sync', { ...claudeShift, filter: 'unknown' })).status, 400)
 })

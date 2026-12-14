@@ -5,7 +5,7 @@
 
 import type { Cook } from '../types'
 import {
-  at, bob, box, DARK, diner, flower, glide, HAIR, HOT, HUD, label, LEAF, LEAF_LIGHT, modelInk, of, PASS_W, plant, range,
+  at, bob, box, DARK, diner, flower, glide, HAIR, HOT, HUD, label, LEAF, LEAF_LIGHT, cookInk, of, PASS_W, plant, range,
   SKIN, slide, sprite, steam, STEEL, step, swing, TABLE, WALL, WOOD,
 } from './pixels'
 import type { Look, Room } from './pixels'
@@ -64,7 +64,7 @@ const rail = (now: number, passX: number, cooking: readonly Cook[]): string => {
   const room = Math.max(0, Math.floor((panXs[0] ?? 0) / 26) - 1)
   const tickets = cooking.slice(0, room).map((cook, i) => {
     const x = 16 + i * 26
-    return `<g>${swing(now, x + 8, 54, 4, 1.7, i * 0.4)}${box(x, 55, 16, 19, '#fff6e6')}${box(x, 55, 16, 4, modelInk(cook.model))}${box(x + 3, 63, 10, 1, '#b9a9c4')}${box(x + 3, 67, 7, 1, '#b9a9c4')}</g>`
+    return `<g>${swing(now, x + 8, 54, 4, 1.7, i * 0.4)}${box(x, 55, 16, 19, '#fff6e6')}${box(x, 55, 16, 4, cookInk(cook))}${box(x + 3, 63, 10, 1, '#b9a9c4')}${box(x + 3, 67, 7, 1, '#b9a9c4')}</g>`
   })
   const pans = panXs.map((x, i) => `<g>${swing(now, x + 1, 54, 5, 3.1, i * 0.9)}${box(x, 55, 2, 8, DARK)}${box(x - 5, 62, 12, 11, '#3b4262', '', ' rx="5"')}</g>`)
   return `${box(10, 52, passX - 20, 3, '#7d8496')}${tickets.join('')}${pans.join('')}`

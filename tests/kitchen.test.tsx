@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'agent-kitchen',
@@ -123,4 +123,72 @@ test('a long-running cook survives a rush of completed orders', async ($, on) =>
   expect((await ui.find({ type: 'Text', text: /Head chef/ }))?.text).toMatch(/1 cooking, 40 served/)
   expect((await ui.find({ type: 'Text', text: /cooking cook-0/ }))?.text).toMatch(/cook-0/)
   await ui.unmount()
+})
+
+test('sync is opt-in, exchanges display data only, and leaves cleanly', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  const requests: string[] = []
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('agent.spawn', () => ({ model: 'claude-sonnet', agentId: 'private-identifier' }))
+  on('http.fetch', (_, e) => {
+    requests.push(String(e.init?.body))
+    const peer = {
+      id: 'codex-abc:123', platform: 'codex', name: 'Explorer', model: 'gpt', type: 'worker',
+      status: 'cooking', startedAt: 900, endedAt: 0, tool: 'Read',
+    }
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({
+      chef: { tool: '', isBusy: false }, cooks: [peer],
+    }) } }
+  })
+  await $.agent.spawn({
+    tool_use_id: 'call-a', prompt: 'private-prompt', description: 'private-description',
+    subagentType: 'reviewer', provider: PROVIDER, parentModel: 'claude-sonnet', background: false, fork: false,
+  })
+  const run = (args: string) => $.command.run({
+    command: 'kitchen', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 },
+  })
+  await run('')
+  expect(requests.length).toBe(0)
+  const synced = await run('all')
+  expect(synced.text).toMatch(/synced/)
+  expect(requests.length).toBe(1)
+  expect(requests[0]).toMatch(/reviewer/)
+  expect(requests[0]?.includes('private-')).toBe(false)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /Head chef/ }))?.text).toMatch(/2 cooking/)
+  await ui.unmount()
+  await clock.advance(1600)
+  expect(requests.length).toBe(2)
+  expect(requests[1]?.includes('Explorer')).toBe(false)
+  await run('local')
+  expect(requests[2]).toMatch(/"leave":true/)
+  await clock.advance(6000)
+  expect(requests.length).toBe(3)
+  const local = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await local.find({ type: 'Text', text: /Head chef/ }))?.text).toMatch(/1 cooking/)
+  await local.unmount()
+})
+
+test('Claude falls back to its own pane when the viewer is offline and reconnects', async ($, on) => {
+  const clock = mock.clock(on)
+  let online = false
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('http.fetch', () => ({ value: {
+    ok: online, status: online ? 200 : 503, headers: {},
+    text: JSON.stringify({ cooks: [], chef: { isBusy: false, tool: '' } }),
+  } }))
+  const run = (args: string) => $.command.run({
+    command: 'kitchen', args, origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 },
+  })
+  const answer = await run('cursor')
+  expect(answer.text).toMatch(/Retrying/)
+  const offline = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await offline.find({ type: 'Svg' }))?.props.source).toMatch(/KITCHEN · OFFLINE/)
+  await offline.unmount()
+  online = true
+  await clock.advance(5100)
+  const synced = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await synced.find({ type: 'Svg' }))?.props.source).toMatch(/KITCHEN · CURSOR/)
+  await synced.unmount()
+  await run('local')
 })
