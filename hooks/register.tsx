@@ -1,79 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { Chef, Cook, CookStatus } from '../types'
-import { H_MIN, MIDDLE, NARROW, roomFor, WIDE, widthOf } from './pixels'
-import type { Room } from './pixels'
-import { atTheStoves, atTheTables, kitchenSvg, summary } from './scene'
+import type { Chef, Cook } from '../types'
+import { modelName, patchCook, REPORT_STATUS, toolLabel, withCook } from './team'
+import { drawKitchen } from './view'
+import { atTheStoves, atTheTables, summary } from './scene'
 
 const PANE = 'agent-kitchen'
 const TITLE = 'Kitchen'
-const KEPT_COOKS = 40 // finished cooks beyond this are forgotten, oldest first
 // The pane reports its size in cells of its code font, not in pixels. One
 // cell is taken as this many CSS pixels: the width measured on the desktop
 // app, the height set a little under what was measured there, so the picture
 // never runs past the pane's foot.
 const CELL_PX = { width: 8.94, height: 20 }
-const MODELS = ['haiku', 'sonnet', 'opus', 'fable'] as const
 
 // Change a tag when the value's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const cooksAtom = atom({ plugin: 'agent-kitchen', key: 'cooks' } as const, [], { shape: 'cooks-1' })
 const chefAtom = atom({ plugin: 'agent-kitchen', key: 'chef' } as const, { tool: '', isBusy: false }, { shape: 'chef-1' })
-
-const modelName = (id: string): string => MODELS.find(name => id.toLowerCase().includes(name)) ?? id
-
-/** An MCP tool's own name without its server prefix: mcp__server__do_thing reads do_thing. */
-const toolLabel = (tool: string): string => (tool.startsWith('mcp__') ? (tool.split('__').pop() ?? tool) : tool)
-
-// A room may be drawn up to this much smaller than life before a narrower
-// layout is taken instead, so characters and names stay readable.
-const MAX_SHRINK = 1.12
-const LAYOUTS = [WIDE, MIDDLE, NARROW] // widest first
-// A picture may hold 131072 characters. A room this full is drawn at its
-// shortest instead: it leaves a gap below, and never an empty pane.
-const PICTURE_BUDGET = 124000
-
-type Fit = { room: Room; short: Room; paneWidth: number; height: number; width?: number }
-
-/** The height of a room's picture drawn `paneWidth` CSS pixels across. */
-const drawnHeight = (room: Room, paneWidth: number): number => Math.round((paneWidth * room.h) / room.w)
-
-/**
- * The room and the picture's box for a pane `columns` by `rows` cells: the
- * widest layout the pane shows near life size, as tall as the pane's own
- * proportions make it, drawn the slot's whole width (no `width`: the element
- * takes the slot). A pane wider than the shortest room gets that room, as
- * wide as its height allows.
- */
-const fitTo = (columns: number, rows: number): Fit => {
-  const paneWidth = Math.max(1, columns * CELL_PX.width)
-  const paneHeight = Math.max(1, rows * CELL_PX.height)
-  const layout = LAYOUTS.find(one => widthOf(one) <= paneWidth * MAX_SHRINK) ?? NARROW
-  const w = widthOf(layout)
-  const short = roomFor(layout, H_MIN)
-  const wanted = Math.round((w * paneHeight) / paneWidth)
-  if (wanted < H_MIN) {
-    return { room: short, short, paneWidth, height: Math.round(paneHeight), width: Math.round((paneHeight * w) / H_MIN) }
-  }
-  const room = roomFor(layout, wanted)
-
-  return { room, short, paneWidth, height: drawnHeight(room, paneWidth) }
-}
-
-const REPORT_STATUS: Record<'completed' | 'failed' | 'stopped', CookStatus> = {
-  completed: 'served',
-  failed: 'burnt',
-  stopped: 'stopped',
-}
-
-const withCook = (list: readonly Cook[], cook: Cook): Cook[] => {
-  const others = list.filter(one => one.id !== cook.id)
-  return [...others, cook].slice(-KEPT_COOKS)
-}
-
-const patchCook = (list: readonly Cook[], id: string, patch: Partial<Cook>): Cook[] =>
-  list.map(one => (one.id === id ? { ...one, ...patch } : one))
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -188,12 +132,7 @@ export const register: Register = on => {
     const { Box, Svg } = $.ui.resolve(e)
     const columns = e.props.bodyColumns
     const rows = e.props.scroll.bodyRows
-    const fit = fitTo(columns, rows)
-    const whole = kitchenSvg(now, chef, cooks, fit.room)
-    const isOver = whole.length > PICTURE_BUDGET
-    const picture = isOver ? kitchenSvg(now, chef, cooks, fit.short) : whole
-    const height = isOver && fit.width === undefined ? drawnHeight(fit.short, fit.paneWidth) : fit.height
-    const size = fit.width === undefined ? { height } : { height, width: fit.width }
+    const { picture, size } = drawKitchen(now, chef, cooks, columns * CELL_PX.width, rows * CELL_PX.height)
 
     return (
       <Box flexDirection="column">

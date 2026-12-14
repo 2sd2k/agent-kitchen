@@ -103,3 +103,24 @@ test('a failed run is a burnt dish', async ($, on) => {
   expect((await ui.find({ type: 'Text', text: /Lint sweep/ }))?.text).toBe('burnt Lint sweep (general-purpose, haiku)')
   await ui.unmount()
 })
+
+test('a long-running cook survives a rush of completed orders', async ($, on) => {
+  const rush = 41
+  on('clock.now', () => ({ value: 3_000_000 }))
+  on('agent.spawn', (_, e) => ({ model: 'claude-sonnet', agentId: e.tool_use_id }))
+  on('agent.report', (_, e) => ({ text: e.text }))
+  for (let i = 0; i <= rush; i++) {
+    const id = 'cook-' + i
+    await $.agent.spawn({
+      tool_use_id: id, prompt: 'test', description: id, subagentType: 'general-purpose',
+      provider: PROVIDER, parentModel: 'claude-sonnet', background: false, fork: false,
+    })
+    if (i > 0) {
+      await $.agent.report({ agentId: id, subagentType: 'general-purpose', provider: PROVIDER, status: 'completed', text: '' })
+    }
+  }
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.find({ type: 'Text', text: /Head chef/ }))?.text).toMatch(/1 cooking, 40 served/)
+  expect((await ui.find({ type: 'Text', text: /cooking cook-0/ }))?.text).toMatch(/cook-0/)
+  await ui.unmount()
+})

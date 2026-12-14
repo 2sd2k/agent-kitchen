@@ -1,5 +1,6 @@
 {
   "name": "agent-kitchen",
+  "metadata": { "description": "Pixel-art activity panel for Claude Code agents." },
   "owner": { "name": "2sd2k" },
   "plugins": [{ "name": "agent-kitchen", "source": "./" }]
 }

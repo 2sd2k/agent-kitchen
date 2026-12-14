@@ -1,0 +1,4 @@
+.claude-plugin/types/
+.qa/
+/.codex/hooks.json
+/.cursor/hooks.json
