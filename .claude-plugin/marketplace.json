@@ -1,0 +1,5 @@
+{
+  "name": "agent-kitchen",
+  "owner": { "name": "2sd2k" },
+  "plugins": [{ "name": "agent-kitchen", "source": "./" }]
+}
