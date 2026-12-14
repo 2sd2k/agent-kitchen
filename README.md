@@ -27,8 +27,6 @@ Answer `y` to add the marketplace, then pick a scope (the user scope loads the m
 
 In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `2sd2k/agent-kitchen`, then Add plugin.
 
-This repository is private. It installs only for people who can read it on GitHub and whose computer already holds a git credential for github.com (an SSH key, or `gh auth login` then `gh auth setup-git`).
-
 ## Use
 
 The panel opens by itself when a session starts. Type `/kitchen` to open it again.
