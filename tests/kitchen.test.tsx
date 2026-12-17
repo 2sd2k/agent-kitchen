@@ -192,3 +192,40 @@ test('Claude falls back to its own pane when the viewer is offline and reconnect
   await synced.unmount()
   await run('local')
 })
+
+test('a poll that brings back the same kitchen writes nothing, so the pane is not redrawn', async ($, on) => {
+  const clock = mock.clock(on, { now: 1000 })
+  let polls = 0
+  let tool = 'Read'
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('http.fetch', () => {
+    polls++
+    const peer = {
+      id: 'codex-abc:123', platform: 'codex', name: 'Explorer', model: 'gpt', type: 'worker',
+      status: 'cooking', startedAt: 900, endedAt: 0, tool,
+    }
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({
+      chef: { tool: '', isBusy: false }, cooks: [peer],
+    }) } }
+  })
+  let writes = 0
+  on('state.set', { plugin: 'agent-kitchen', key: 'link' }, (_, e, next) => {
+    writes++
+    return next(e)
+  })
+  await $.command.run({
+    command: 'kitchen', args: 'all', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 },
+  })
+  const afterConnect = writes
+  await clock.advance(1600)
+  await clock.advance(1600)
+  await clock.advance(1600)
+  expect(polls).toBe(4)
+  expect(writes).toBe(afterConnect)
+  tool = 'Bash'
+  await clock.advance(1600)
+  expect(writes).toBe(afterConnect + 1)
+  await $.command.run({
+    command: 'kitchen', args: 'local', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 },
+  })
+})

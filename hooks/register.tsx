@@ -43,9 +43,13 @@ async function poll($: EngineInterface, room: string): Promise<boolean> {
   const active = await read($, linkAtom)
   if (active.room !== room) return false
   const local = await localView($)
-  const remote = await exchange($, room, active.filter, local).catch(() => undefined)
-  const current = await update($, linkAtom, link =>
-    link.room === room ? { ...link, remote: remote ?? null } : link)
+  const remote = (await exchange($, room, active.filter, local).catch(() => undefined)) ?? null
+  // A write redraws the whole pane. Most polls bring back the kitchen as it
+  // was, so the link is written only when what it shows has changed.
+  const latest = await read($, linkAtom)
+  const current = latest.room === room && isSameView(latest.remote, remote)
+    ? latest
+    : await update($, linkAtom, link => (link.room === room ? { ...link, remote } : link))
   if (current.room !== room) {
     await leave($, room)
     return false
@@ -53,6 +57,8 @@ async function poll($: EngineInterface, room: string): Promise<boolean> {
   $.clock.after(remote ? POLL_MS : RETRY_MS, () => { void poll($, room).catch(() => undefined) })
   return !!remote
 }
+
+const isSameView = (a: SharedView | null, b: SharedView | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 function visible(local: SharedView, link: Link): SharedView {
   if (!link.remote) return local
@@ -194,7 +200,9 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Svg source={picture} alt={headline} {...size} isInteractive />
+        {/* Drawn as an image, not an interactive frame: a frame reloads blank on
+            every redraw, and the picture uses no hover or tooltips. */}
+        <Svg source={picture} alt={headline} {...size} />
       </Box>
     )
   })
